@@ -236,6 +236,11 @@ export interface LocalApplicationOptions {
         documentId?: string,
       ) => Effect.Effect<Principal, ApplicationError>)
     | undefined;
+  /**
+   * Whether an address may still use the workspace. Sessions and API keys of an address this
+   * refuses stop working, so removing someone from the allowlist takes effect on their next request.
+   */
+  readonly isEmailAdmitted?: ((email: string) => boolean) | undefined;
   readonly peopleResolver?:
     | ((emails: readonly string[]) => Effect.Effect<readonly PersonReference[], ApplicationError>)
     | undefined;
@@ -531,6 +536,26 @@ export function makeLocalInklingApplication(
 
     // Authentication only reads the state, so it never waits for the state
     // lock; only the occasional record refresh takes it.
+    const admitted = (principal: Principal): Effect.Effect<Principal, ApplicationError> => {
+      if (
+        options.isEmailAdmitted === undefined ||
+        (principal.kind !== "workspace" && principal.kind !== "api-key")
+      ) {
+        return Effect.succeed(principal);
+      }
+      const email = personEmail(state.catalog, state.authentication, principal.personId);
+      return email === undefined || options.isEmailAdmitted(email)
+        ? Effect.succeed(principal)
+        : Effect.fail(
+            new ApplicationError({
+              code: "invalid_token",
+              message: "This account no longer has access to the workspace.",
+              retryable: false,
+              status: 401,
+            }),
+          );
+    };
+
     const resolveStoredPrincipal = (
       credentials: RequestCredentials,
     ): Effect.Effect<Principal, ApplicationError> =>
@@ -548,7 +573,7 @@ export function makeLocalInklingApplication(
           if (authenticated.updatedRecord !== undefined) {
             yield* storeAuthenticatedRecord({ apiKey: authenticated.updatedRecord });
           }
-          return authenticated.principal;
+          return yield* admitted(authenticated.principal);
         }
         if (credentials.sessionToken !== undefined) {
           const authenticated = yield* authenticateSession(
@@ -562,7 +587,7 @@ export function makeLocalInklingApplication(
           if (authenticated.updatedRecord !== undefined) {
             yield* storeAuthenticatedRecord({ session: authenticated.updatedRecord });
           }
-          return authenticated.principal;
+          return yield* admitted(authenticated.principal);
         }
         return { kind: "anonymous" } as const;
       });
@@ -4219,6 +4244,14 @@ function workspacePeople(
     people.set(email, { displayName, email, id: session.personId });
   }
   return [...people.values()];
+}
+
+function personEmail(
+  catalog: WorkspaceCatalogState,
+  authentication: AuthenticationState,
+  id: string,
+): string | undefined {
+  return workspacePeople(catalog, authentication).find((person) => person.id === id)?.email;
 }
 
 function knownPeopleByEmail(

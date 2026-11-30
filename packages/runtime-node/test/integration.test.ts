@@ -1393,6 +1393,70 @@ test("documents move through Trash, restore, and permanent deletion", async () =
   }
 });
 
+test("removing an address from the allowlist stops its sessions and API keys", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "inkling-allowlist-"));
+  const serve = <A>(
+    allowedEmails: string,
+    callback: (baseUrl: string, running: RunningServer) => Promise<A>,
+  ): Promise<A> =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const running = yield* startServer({
+            dataDirectory: directory,
+            googleAuthentication: {
+              GOOGLE_ALLOWED_EMAILS: allowedEmails,
+              GOOGLE_CLIENT_ID: "client",
+              GOOGLE_CLIENT_SECRET: "secret",
+            },
+            port: 0,
+          });
+          const address = running.server.address();
+          if (address === null || typeof address === "string") {
+            return yield* Effect.die("The integration server did not expose a TCP address.");
+          }
+          return yield* Effect.promise(() => callback(`http://127.0.0.1:${address.port}`, running));
+        }),
+      ),
+    );
+  try {
+    const member = await serve("member@example.com", async (baseUrl, running) => {
+      const login = await running.runtime.runPromise(
+        Effect.flatMap(InklingApplication, (application) =>
+          Effect.flatMap(personId("member@example.com"), (id) =>
+            application.loginWorkspaceIdentity({
+              displayName: "Former Member",
+              email: "member@example.com",
+              personId: id,
+              role: "member",
+            }),
+          ),
+        ),
+      );
+      const session = { Cookie: `inkling_session=${login.sessionToken}` };
+      const key = await setupApiKey(baseUrl, "agent", {
+        cookieHeader: `inkling_session=${login.sessionToken}; inkling_csrf=${login.csrfToken}`,
+        csrf: login.csrfToken,
+      });
+      assert.equal((await listKeys(baseUrl, session)).status, 200);
+      assert.equal((await listKeys(baseUrl, key)).status, 200);
+      return { key, session };
+    });
+
+    await serve("someone-else@example.com", async (baseUrl) => {
+      assert.equal((await listKeys(baseUrl, member.session)).status, 401);
+      assert.equal((await listKeys(baseUrl, member.key)).status, 401);
+    });
+
+    await serve("member@example.com", async (baseUrl) => {
+      assert.equal((await listKeys(baseUrl, member.session)).status, 200);
+      assert.equal((await listKeys(baseUrl, member.key)).status, 200);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test("personal documents stay hidden from everyone but their owner", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "inkling-personal-"));
   try {
@@ -2266,6 +2330,10 @@ async function runCommand(
     child.once("error", reject);
     child.once("close", (status) => resolve({ status, stderr, stdout }));
   });
+}
+
+function listKeys(baseUrl: string, headers: Readonly<Record<string, string>>): Promise<Response> {
+  return fetch(`${baseUrl}/api/api-keys`, { headers });
 }
 
 async function setupApiKey(

@@ -116,6 +116,7 @@ export {
 } from "./crypto.ts";
 export {
   finishGoogleAuthentication,
+  googleEmailAdmission,
   isGoogleEmailAllowed,
   parseAllowedGoogleDomains,
   parseAllowedGoogleEmails,
