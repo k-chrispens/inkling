@@ -269,6 +269,27 @@ export async function finishGoogleAuthentication(
   }
 }
 
+/**
+ * Whether an address may still use the workspace, by the current allowlist.
+ * Undefined when Google sign-in is not configured.
+ */
+export function googleEmailAdmission(
+  environment: GoogleAuthenticationEnvironment,
+): ((email: string) => boolean) | undefined {
+  const allowedDomains = parseAllowedGoogleDomains(
+    environment.GOOGLE_ALLOWED_DOMAINS ?? environment.GOOGLE_ALLOWED_DOMAIN,
+  );
+  const allowedEmails = parseAllowedGoogleEmails(environment.GOOGLE_ALLOWED_EMAILS);
+  if (
+    environment.GOOGLE_CLIENT_ID === undefined ||
+    environment.GOOGLE_CLIENT_SECRET === undefined ||
+    (allowedDomains.length === 0 && allowedEmails.length === 0)
+  ) {
+    return undefined;
+  }
+  return (email) => isGoogleEmailAllowed(email, allowedDomains, allowedEmails);
+}
+
 function googleConfiguration(request: Request, environment: GoogleAuthenticationEnvironment) {
   const clientId = environment.GOOGLE_CLIENT_ID;
   const clientSecret = environment.GOOGLE_CLIENT_SECRET;

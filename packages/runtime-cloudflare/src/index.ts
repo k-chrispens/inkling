@@ -28,6 +28,7 @@ import {
   findBundledTheme,
   isDefaultThemeSelection,
   finishGoogleAuthentication,
+  googleEmailAdmission,
   handleMcpRequest,
   IdGeneratorLive,
   isOAuthPath,
@@ -1435,7 +1436,10 @@ function createApplicationRuntime(
     IdGeneratorLive,
     MarkdownRendererLive,
   );
-  const application = localApplicationLayer(options).pipe(Layer.provide(dependencies), Layer.orDie);
+  const application = localApplicationLayer({
+    ...options,
+    isEmailAdmitted: googleEmailAdmission(environment),
+  }).pipe(Layer.provide(dependencies), Layer.orDie);
   return ManagedRuntime.make(application);
 }
 

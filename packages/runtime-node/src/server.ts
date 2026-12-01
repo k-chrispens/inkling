@@ -12,6 +12,7 @@ import {
   createBackendApp,
   decodeThemeJson,
   findBundledTheme,
+  googleEmailAdmission,
   isDefaultThemeSelection,
   InklingApplication,
   staticAssetCacheControl,
@@ -77,7 +78,9 @@ export function startServer(
     const theme = yield* loadTheme(options.theme);
     yield* acquireDataDirectoryLock(options.dataDirectory);
     const embeddings = options.embeddings ?? embeddingsFromEnvironment();
-    const runtime = createRuntime(options.dataDirectory, embeddings);
+    const googleAuthentication =
+      options.googleAuthentication ?? googleAuthenticationFromEnvironment();
+    const runtime = createRuntime(options.dataDirectory, embeddings, googleAuthentication);
     yield* Effect.tryPromise({
       catch: (cause) =>
         new DataDirectoryLockError({
@@ -126,7 +129,7 @@ export function startServer(
     }
 
     const app = createBackendApp({
-      googleAuthentication: options.googleAuthentication ?? googleAuthenticationFromEnvironment(),
+      googleAuthentication,
       runtime,
       theme,
       version: options.version,
@@ -254,6 +257,7 @@ export function googleAuthenticationFromEnvironment(
 function createRuntime(
   dataDirectory: string,
   embeddings: OpenAiCompatibleEmbedderOptions | undefined,
+  googleAuthentication: GoogleAuthenticationEnvironment,
 ): ManagedRuntime.ManagedRuntime<InklingApplicationService, never> {
   const base = Layer.mergeAll(
     NodeFileSystem.layer,
@@ -270,7 +274,9 @@ function createRuntime(
     searchIndexLayer(dataDirectory, { embeddings }),
   ).pipe(Layer.provide(base));
   const dependencies = Layer.mergeAll(base, storage, IdGeneratorLive);
-  const application = localApplicationLayer().pipe(Layer.provide(dependencies), Layer.orDie);
+  const application = localApplicationLayer({
+    isEmailAdmitted: googleEmailAdmission(googleAuthentication),
+  }).pipe(Layer.provide(dependencies), Layer.orDie);
   return ManagedRuntime.make(application);
 }
 
