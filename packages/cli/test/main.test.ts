@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Either } from "effect";
 
+import { ClientError, makeCliClient } from "../src/client.ts";
 import { helpTopicNames, renderHelp, requestedHelp } from "../src/help.ts";
 import { main } from "../src/main.ts";
 
@@ -152,6 +153,37 @@ test("URL-derived workspaces route document IDs and complete URLs", async () => 
     if (previousConfig === undefined) delete process.env["INKLING_CONFIG"];
     else process.env["INKLING_CONFIG"] = previousConfig;
     rmSync(directory, { recursive: true });
+  }
+});
+
+test("workspace backup reports structured API errors", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (() =>
+    Promise.resolve(
+      Response.json(
+        {
+          code: "forbidden",
+          message: "Workspace administrator access is required.",
+          retryable: false,
+        },
+        { status: 403 },
+      ),
+    )) as typeof fetch;
+
+  try {
+    const client = makeCliClient({
+      apiKey: "test-key",
+      baseUrl: "https://one.example",
+      name: "one.example",
+    });
+    const result = await Effect.runPromise(Effect.either(client.exportWorkspace));
+    assert.ok(Either.isLeft(result));
+    assert.ok(result.left instanceof ClientError);
+    assert.equal(result.left.code, "forbidden");
+    assert.equal(result.left.message, "Workspace administrator access is required.");
+    assert.equal(result.left.status, 403);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
