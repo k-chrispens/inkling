@@ -1,4 +1,4 @@
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Either, Schema } from "effect";
 
 import { identifierTag, taggedId, uuidV7Bytes } from "@earendil-works/inkling-core";
 import {
@@ -243,12 +243,14 @@ export function makeCliClient(instance: Instance): CliClient {
       url.searchParams.set("cap", instance.capabilityToken);
     return Effect.tryPromise({
       catch: (cause) =>
-        new ClientError({
-          cause,
-          code: "network_error",
-          message: `Cannot download from ${url.origin}.`,
-          status: 0,
-        }),
+        cause instanceof ClientError
+          ? cause
+          : new ClientError({
+              cause,
+              code: "network_error",
+              message: `Cannot download from ${url.origin}.`,
+              status: 0,
+            }),
       try: async () => {
         const response = await fetch(
           url,
@@ -257,7 +259,19 @@ export function makeCliClient(instance: Instance): CliClient {
             : { headers: { Authorization: `Bearer ${instance.apiKey}` } },
         );
         if (!response.ok) {
-          throw new Error(`Inkling rejected the download (${response.status}).`);
+          const payload: unknown = await response.json().catch(() => undefined);
+          const error = Schema.decodeUnknownEither(ProtocolErrorSchema)(payload);
+          throw Either.isRight(error)
+            ? new ClientError({
+                code: error.right.code,
+                message: error.right.message,
+                status: response.status,
+              })
+            : new ClientError({
+                code: "request_failed",
+                message: `Inkling rejected the download (${response.status}).`,
+                status: response.status,
+              });
         }
         return new Uint8Array(await response.arrayBuffer());
       },
