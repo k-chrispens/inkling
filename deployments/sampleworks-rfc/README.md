@@ -70,8 +70,12 @@ One-time setup:
 
    | Kind     | Name                    | Value                                                       |
    | -------- | ----------------------- | ----------------------------------------------------------- |
-   | Secret   | `INKLING_API_KEY`       | An API key an administrator created from the account menu   |
+   | Secret   | `INKLING_API_KEY`       | A full-access API key owned by a workspace administrator    |
    | Secret   | `CLOUDFLARE_API_TOKEN`  | A Cloudflare API token with "Workers R2 Storage: Edit"      |
    | Variable | `CLOUDFLARE_ACCOUNT_ID` | The account ID shown on the Cloudflare dashboard's overview |
+
+   If the export fails with HTTP 403, create a new full-access key while signed in as a
+   workspace administrator and replace the `INKLING_API_KEY` Actions secret. Read-only keys
+   and keys owned by workspace members cannot export backups.
 
 To restore, download a backup from the bucket and run `inkling restore WORKSPACE BACKUP`.
